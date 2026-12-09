@@ -1,5 +1,5 @@
 import { AnimatePresence, motion } from 'framer-motion';
-import { Loader2 } from 'lucide-react';
+import { AlertTriangle, Loader2 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { BackupSheet } from './components/BackupSheet';
 import { BenchmarkView } from './components/BenchmarkView';
@@ -19,6 +19,7 @@ export function App() {
   const [activeTab, setActiveTab] = useState<ActiveTab>('WTM');
   const [tests, setTests] = useState<TestEntry[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
+  const [storageError, setStorageError] = useState<string | null>(null);
 
   const [formOpen, setFormOpen] = useState<boolean>(false);
   const [editingTest, setEditingTest] = useState<TestEntry | null>(null);
@@ -34,6 +35,7 @@ export function App() {
   } | null>(null);
 
   const refreshTests = useCallback(async () => {
+    setStorageError(null);
     const all = await listTests();
     setTests(all);
   }, []);
@@ -43,7 +45,18 @@ export function App() {
     (async () => {
       try {
         const all = await listTests();
-        if (active) setTests(all);
+        if (active) {
+          setTests(all);
+          setStorageError(null);
+        }
+      } catch (err) {
+        if (active) {
+          setStorageError(
+            err instanceof Error
+              ? `Could not load saved tests: ${err.message}`
+              : 'Could not load saved tests from device storage.',
+          );
+        }
       } finally {
         if (active) setLoading(false);
       }
@@ -90,8 +103,16 @@ export function App() {
   };
 
   const handleDelete = async (id: string) => {
-    await deleteTestWithPdfs(id);
-    await refreshTests();
+    try {
+      await deleteTestWithPdfs(id);
+      await refreshTests();
+    } catch (err) {
+      setStorageError(
+        err instanceof Error
+          ? `Could not delete test: ${err.message}`
+          : 'Could not delete test from device storage.',
+      );
+    }
   };
 
   const defaultFormExamType: ExamType =
@@ -112,6 +133,31 @@ export function App() {
             <span className="mt-3 text-xs font-medium">
               Loading your JEE tests...
             </span>
+          </div>
+        ) : storageError ? (
+          <div className="mt-6 rounded-3xl border border-rose-500/40 bg-rose-950/35 p-5 text-center">
+            <AlertTriangle className="mx-auto h-8 w-8 text-rose-400" />
+            <p className="mt-2 text-sm font-semibold text-white">
+              {storageError}
+            </p>
+            <button
+              type="button"
+              onClick={() => {
+                setLoading(true);
+                refreshTests()
+                  .catch((err) =>
+                    setStorageError(
+                      err instanceof Error
+                        ? `Could not load saved tests: ${err.message}`
+                        : 'Could not load saved tests from device storage.',
+                    ),
+                  )
+                  .finally(() => setLoading(false));
+              }}
+              className="mt-4 inline-flex min-h-[42px] items-center rounded-xl bg-rose-600 px-4 text-xs font-bold text-white"
+            >
+              Retry
+            </button>
           </div>
         ) : (
           <AnimatePresence mode="wait">

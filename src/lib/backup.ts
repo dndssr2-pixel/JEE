@@ -1,5 +1,6 @@
 import JSZip from 'jszip';
 import type { StoredPdf, TestEntry } from '../types/test';
+import { normalizeAirInput } from './benchmarks';
 import { blobToArrayBuffer, getPdf, listTests, putRestoredRecords } from './db';
 
 interface PdfManifestEntry {
@@ -110,8 +111,89 @@ export async function importBackupZip(file: Blob): Promise<ImportSummary> {
     return pdfId;
   }
 
-  for (const incoming of parsed.tests) {
-    if (!incoming || typeof incoming.id !== 'string') continue;
+function isValidSubjectRecord(obj: unknown, positiveOnly = false): obj is {
+  maths: number;
+  physics: number;
+  chemistry: number;
+} {
+  if (!obj || typeof obj !== 'object') return false;
+  const r = obj as Record<string, unknown>;
+  const keys = ['maths', 'physics', 'chemistry'] as const;
+  return keys.every((k) => {
+    const v = r[k];
+    return typeof v === 'number' && Number.isFinite(v) && (!positiveOnly || v > 0);
+  });
+}
+
+function normalizeImportedAir(val: unknown): number | undefined {
+  if (val === undefined || val === null) return undefined;
+  if (typeof val === 'number') {
+    return Number.isInteger(val) && val > 0 ? val : undefined;
+  }
+  if (typeof val === 'string') return normalizeAirInput(val);
+  return undefined;
+}
+
+function sanitizeImportedTest(raw: unknown): TestEntry | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const item = raw as Record<string, unknown>;
+  if (typeof item.id !== 'string' || !item.id.trim()) return null;
+  if (item.examType !== 'WTM' && item.examType !== 'CTA') return null;
+  if (typeof item.examDate !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(item.examDate)) {
+    return null;
+  }
+  if (!isValidSubjectRecord(item.marks) || !isValidSubjectRecord(item.maxMarks, true)) {
+    return null;
+  }
+
+  const rawAir =
+    item.air && typeof item.air === 'object'
+      ? (item.air as Record<string, unknown>)
+      : {};
+
+  const totalMarks =
+    Math.round((item.marks.maths + item.marks.physics + item.marks.chemistry) * 100) /
+    100;
+  const totalMaxMarks =
+    item.maxMarks.maths + item.maxMarks.physics + item.maxMarks.chemistry;
+
+  const now = Date.now();
+  return {
+    id: item.id,
+    examType: item.examType,
+    examDate: item.examDate,
+    title: typeof item.title === 'string' && item.title.trim() ? item.title : undefined,
+    marks: { ...item.marks },
+    maxMarks: { ...item.maxMarks },
+    totalMarks,
+    totalMaxMarks,
+    air: {
+      overall: normalizeImportedAir(rawAir.overall),
+      maths: normalizeImportedAir(rawAir.maths),
+      physics: normalizeImportedAir(rawAir.physics),
+      chemistry: normalizeImportedAir(rawAir.chemistry),
+    },
+    questionPdfId:
+      typeof item.questionPdfId === 'string' ? item.questionPdfId : undefined,
+    answerPdfId:
+      typeof item.answerPdfId === 'string' ? item.answerPdfId : undefined,
+    createdAt:
+      typeof item.createdAt === 'number' && Number.isFinite(item.createdAt)
+        ? item.createdAt
+        : now,
+    updatedAt:
+      typeof item.updatedAt === 'number' && Number.isFinite(item.updatedAt)
+        ? item.updatedAt
+        : now,
+  };
+}
+
+  for (const rawIncoming of parsed.tests) {
+    const incoming = sanitizeImportedTest(rawIncoming);
+    if (!incoming) {
+      skippedTests += 1;
+      continue;
+    }
     if (existingIds.has(incoming.id)) {
       skippedTests += 1;
       continue;

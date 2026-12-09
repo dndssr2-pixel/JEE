@@ -102,6 +102,9 @@ export function PdfViewerModal({
     if (!pdfDoc || !canvasRef.current) return;
 
     let cancelled = false;
+    let activeRenderTask: { cancel?: () => void; promise: Promise<unknown> } | null =
+      null;
+
     (async () => {
       try {
         const page = await pdfDoc.getPage(pageNumber);
@@ -123,8 +126,18 @@ export function PdfViewerModal({
         const ctx = canvas.getContext('2d');
         if (!ctx) return;
 
-        await page.render({ canvasContext: ctx, viewport, canvas }).promise;
+        const renderTask = page.render({ canvasContext: ctx, viewport, canvas });
+        activeRenderTask = renderTask;
+        await renderTask.promise;
       } catch (err) {
+        if (
+          err &&
+          typeof err === 'object' &&
+          'name' in err &&
+          (err as { name?: string }).name === 'RenderingCancelledException'
+        ) {
+          return;
+        }
         if (!cancelled) {
           setError(
             err instanceof Error ? err.message : 'Could not load PDF page.',
@@ -135,6 +148,7 @@ export function PdfViewerModal({
 
     return () => {
       cancelled = true;
+      activeRenderTask?.cancel?.();
     };
   }, [pdfDoc, pageNumber, zoom]);
 
@@ -185,14 +199,17 @@ export function PdfViewerModal({
           </div>
 
           {/* Canvas Scroll Viewport */}
-          <div className="flex flex-1 items-start justify-center overflow-auto p-4">
+          <div
+            data-testid="pdf-scroll-container"
+            className="flex-1 overflow-auto p-4"
+          >
             {loading ? (
               <div className="mt-20 flex flex-col items-center gap-3 text-slate-300">
                 <Loader2 className="h-8 w-8 animate-spin text-cyan-400" />
                 <span className="text-xs font-medium">Rendering PDF...</span>
               </div>
             ) : error ? (
-              <div className="mt-16 max-w-xs rounded-3xl border border-rose-500/30 bg-rose-950/30 p-6 text-center">
+              <div className="mx-auto mt-16 max-w-xs rounded-3xl border border-rose-500/30 bg-rose-950/30 p-6 text-center">
                 <FileWarning className="mx-auto h-10 w-10 text-rose-400" />
                 <p className="mt-3 text-sm font-semibold text-white">
                   Could not load PDF
@@ -202,7 +219,7 @@ export function PdfViewerModal({
             ) : (
               <canvas
                 ref={canvasRef}
-                className="rounded-xl bg-white shadow-2xl shadow-black/60"
+                className="mx-auto block rounded-xl bg-white shadow-2xl shadow-black/60"
               />
             )}
           </div>

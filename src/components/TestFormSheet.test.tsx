@@ -148,4 +148,29 @@ describe('TestFormSheet', () => {
       chemistry: undefined,
     });
   });
+
+  it('TestFormSheet_allowsClearingMaxMarksAndTogglingNegativeSign', () => {
+    render(
+      <TestFormSheet
+        open
+        defaultExamType="WTM"
+        onClose={vi.fn()}
+        onSave={vi.fn()}
+      />,
+    );
+
+    const mathsMax = screen.getByLabelText('Maths Max Marks') as HTMLInputElement;
+    fireEvent.change(mathsMax, { target: { value: '' } });
+    expect(mathsMax.value).toBe('');
+    fireEvent.change(mathsMax, { target: { value: '120' } });
+    expect(mathsMax.value).toBe('120');
+    expect(screen.getByTestId('live-total-score')).toHaveTextContent('0 / 320');
+
+    fireEvent.change(screen.getByLabelText('Maths Marks'), {
+      target: { value: '4' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Toggle Maths negative sign' }));
+    expect((screen.getByLabelText('Maths Marks') as HTMLInputElement).value).toBe('-4');
+    expect(screen.getByTestId('live-total-score')).toHaveTextContent('-4 / 320');
+  });
 });

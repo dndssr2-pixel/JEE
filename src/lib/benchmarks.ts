@@ -157,8 +157,7 @@ export function detectNewBenchmarks(
   priorTests: TestEntry[],
   savedTest: TestEntry,
 ): NewBenchmarkHits {
-  const others = priorTests.filter((t) => t.id !== savedTest.id);
-  const prior = computeBenchmarks(others, savedTest.examType);
+  const prior = computeBenchmarks(priorTests, savedTest.examType);
 
   const totalMark =
     prior.highestTotal === null || savedTest.totalMarks > prior.highestTotal.value;

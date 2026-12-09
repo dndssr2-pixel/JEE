@@ -100,4 +100,67 @@ describe('PdfViewerModal', () => {
     fireEvent.click(screen.getByRole('button', { name: /Close viewer/i }));
     expect(onClose).toHaveBeenCalledTimes(1);
   });
+
+  it('PdfViewerModal_cancelsInFlightRenderTaskAndAvoidsJustifyCenterClipping', async () => {
+    let rejectFirstRender: ((err: unknown) => void) | null = null;
+    const cancelFirst = vi.fn(() => {
+      rejectFirstRender?.({ name: 'RenderingCancelledException' });
+    });
+
+    const renderPage1 = vi.fn(() => ({
+      promise: new Promise<void>((_, reject) => {
+        rejectFirstRender = reject;
+      }),
+      cancel: cancelFirst,
+    }));
+    const renderPage2 = vi.fn(() => ({
+      promise: Promise.resolve(),
+      cancel: vi.fn(),
+    }));
+
+    mockGetPdf.mockResolvedValue({
+      id: 'pdf-race',
+      name: 'race.pdf',
+      size: 512,
+      mimeType: 'application/pdf',
+      blob: new Blob(['%PDF-1.4'], { type: 'application/pdf' }),
+      data: new ArrayBuffer(8),
+      createdAt: 1000,
+    });
+
+    mockGetDocument.mockReturnValue({
+      promise: Promise.resolve({
+        numPages: 2,
+        getPage: vi.fn(async (num: number) => ({
+          getViewport: ({ scale }: { scale: number }) => ({
+            width: 400 * scale,
+            height: 600 * scale,
+          }),
+          render: num === 1 ? renderPage1 : renderPage2,
+        })),
+        destroy: vi.fn(),
+      }),
+    });
+
+    render(
+      <PdfViewerModal
+        pdfId="pdf-race"
+        label="Question Paper PDF"
+        onClose={vi.fn()}
+      />,
+    );
+
+    await waitFor(() => expect(renderPage1).toHaveBeenCalledTimes(1));
+
+    const scrollContainer = screen.getByTestId('pdf-scroll-container');
+    expect(scrollContainer.className).not.toContain('justify-center');
+
+    fireEvent.click(screen.getByRole('button', { name: /Next page/i }));
+
+    await waitFor(() => expect(cancelFirst).toHaveBeenCalledTimes(1));
+    await waitFor(() =>
+      expect(screen.getByTestId('pdf-page-indicator')).toHaveTextContent('Page 2 / 2'),
+    );
+    expect(screen.queryByText('Could not load PDF')).not.toBeInTheDocument();
+  });
 });

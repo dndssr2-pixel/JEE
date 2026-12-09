@@ -147,4 +147,39 @@ describe('IndexedDB storage and ZIP backup', () => {
     const restoredDangling = await getTest('dangling-pdf-test');
     expect(restoredDangling?.questionPdfId).toBeUndefined();
   });
+
+  it('importBackupZip_skipsMalformedTestsAndNormalizesInvalidAir', async () => {
+    const zip = new JSZip();
+    zip.file(
+      'tests.json',
+      JSON.stringify({
+        version: 1,
+        exportedAt: new Date().toISOString(),
+        tests: [
+          { id: 'broken-1', examType: 'WTM', examDate: '2026-12-07' }, // missing marks & maxMarks
+          { id: 'broken-2', examType: 'UNKNOWN', examDate: '2026-12-07', marks: { maths: 1, physics: 1, chemistry: 1 }, maxMarks: { maths: 100, physics: 100, chemistry: 100 } },
+          makeEntry({
+            id: 'valid-norm',
+            air: { overall: -5, maths: 0, physics: 400 },
+          }),
+        ],
+        pdfMeta: {},
+      }),
+    );
+
+    const blob = await zip.generateAsync({ type: 'blob' });
+    const summary = await importBackupZip(blob);
+
+    expect(summary.addedTests).toBe(1);
+    expect(summary.skippedTests).toBe(2);
+
+    const stored = await getTest('valid-norm');
+    expect(stored?.air).toEqual({
+      overall: undefined,
+      maths: undefined,
+      physics: 400,
+      chemistry: undefined,
+    });
+    expect(await getTest('broken-1')).toBeUndefined();
+  });
 });

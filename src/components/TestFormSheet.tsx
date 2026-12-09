@@ -83,9 +83,15 @@ export function TestFormSheet({
     physics: string;
     chemistry: string;
   }>({ maths: '', physics: '', chemistry: '' });
-  const [maxMarks, setMaxMarks] = useState<SubjectValues>(
-    DEFAULT_MAX_MARKS[defaultExamType],
-  );
+  const [maxMarksInput, setMaxMarksInput] = useState<{
+    maths: string;
+    physics: string;
+    chemistry: string;
+  }>({
+    maths: String(DEFAULT_MAX_MARKS[defaultExamType].maths),
+    physics: String(DEFAULT_MAX_MARKS[defaultExamType].physics),
+    chemistry: String(DEFAULT_MAX_MARKS[defaultExamType].chemistry),
+  });
   const [air, setAir] = useState<{
     overall: string;
     maths: string;
@@ -118,7 +124,11 @@ export function TestFormSheet({
         physics: String(initialTest.marks.physics),
         chemistry: String(initialTest.marks.chemistry),
       });
-      setMaxMarks({ ...initialTest.maxMarks });
+      setMaxMarksInput({
+        maths: String(initialTest.maxMarks.maths),
+        physics: String(initialTest.maxMarks.physics),
+        chemistry: String(initialTest.maxMarks.chemistry),
+      });
       setAir({
         overall: initialTest.air.overall ? String(initialTest.air.overall) : '',
         maths: initialTest.air.maths ? String(initialTest.air.maths) : '',
@@ -132,7 +142,11 @@ export function TestFormSheet({
       setExamDate(todayIso());
       setTitle('');
       setMarks({ maths: '', physics: '', chemistry: '' });
-      setMaxMarks({ ...DEFAULT_MAX_MARKS[defaultExamType] });
+      setMaxMarksInput({
+        maths: String(DEFAULT_MAX_MARKS[defaultExamType].maths),
+        physics: String(DEFAULT_MAX_MARKS[defaultExamType].physics),
+        chemistry: String(DEFAULT_MAX_MARKS[defaultExamType].chemistry),
+      });
       setAir({ overall: '', maths: '', physics: '', chemistry: '' });
     }
   }, [open, defaultExamType, initialTest]);
@@ -140,13 +154,43 @@ export function TestFormSheet({
   const handleExamTypeSwitch = (next: ExamType) => {
     setExamType(next);
     if (!initialTest) {
-      setMaxMarks({ ...DEFAULT_MAX_MARKS[next] });
+      setMaxMarksInput({
+        maths: String(DEFAULT_MAX_MARKS[next].maths),
+        physics: String(DEFAULT_MAX_MARKS[next].physics),
+        chemistry: String(DEFAULT_MAX_MARKS[next].chemistry),
+      });
     }
   };
 
   const applyTotalPreset = (total: number) => {
-    const perSubject = Math.round(total / 3);
-    setMaxMarks({ maths: perSubject, physics: perSubject, chemistry: perSubject });
+    const perSubject = String(Math.round(total / 3));
+    setMaxMarksInput({
+      maths: perSubject,
+      physics: perSubject,
+      chemistry: perSubject,
+    });
+  };
+
+  const parsePositiveMax = (raw: string): number => {
+    const n = Number(raw);
+    return Number.isFinite(n) && n >= 1 ? n : 1;
+  };
+
+  const maxMarks: SubjectValues = {
+    maths: parsePositiveMax(maxMarksInput.maths),
+    physics: parsePositiveMax(maxMarksInput.physics),
+    chemistry: parsePositiveMax(maxMarksInput.chemistry),
+  };
+
+  const toggleMarkSign = (subject: SubjectKey) => {
+    setMarks((prev) => {
+      const current = prev[subject].trim();
+      if (!current) return { ...prev, [subject]: '-' };
+      if (current.startsWith('-')) {
+        return { ...prev, [subject]: current.slice(1) };
+      }
+      return { ...prev, [subject]: `-${current}` };
+    });
   };
 
   const numericMarks: SubjectValues = {
@@ -412,15 +456,17 @@ export function TestFormSheet({
                             aria-label={`${sub.label} Max Marks`}
                             type="number"
                             inputMode="numeric"
-                            min="1"
-                            value={maxMarks[sub.key]}
+                            value={maxMarksInput[sub.key]}
                             onChange={(e) =>
-                              setMaxMarks((prev) => ({
+                              setMaxMarksInput((prev) => ({
                                 ...prev,
-                                [sub.key]: Math.max(
-                                  1,
-                                  Number(e.target.value) || 1,
-                                ),
+                                [sub.key]: e.target.value,
+                              }))
+                            }
+                            onBlur={() =>
+                              setMaxMarksInput((prev) => ({
+                                ...prev,
+                                [sub.key]: String(parsePositiveMax(prev[sub.key])),
                               }))
                             }
                             className="font-mono-num w-14 rounded-lg border border-slate-700 bg-slate-900 px-1.5 py-0.5 text-center text-xs text-slate-200 outline-none"
@@ -433,21 +479,31 @@ export function TestFormSheet({
                           <span className="mb-1 block text-[11px] text-slate-400">
                             Marks
                           </span>
-                          <input
-                            aria-label={`${sub.label} Marks`}
-                            type="number"
-                            step="any"
-                            inputMode="decimal"
-                            placeholder="0"
-                            value={marks[sub.key]}
-                            onChange={(e) =>
-                              setMarks((prev) => ({
-                                ...prev,
-                                [sub.key]: e.target.value,
-                              }))
-                            }
-                            className="font-mono-num min-h-[42px] w-full rounded-xl border border-slate-700/90 bg-[#0d1322] px-3 text-sm font-bold text-white placeholder:text-slate-600 outline-none focus:border-cyan-400"
-                          />
+                          <div className="flex items-center gap-1">
+                            <button
+                              type="button"
+                              aria-label={`Toggle ${sub.label} negative sign`}
+                              onClick={() => toggleMarkSign(sub.key)}
+                              className="font-mono-num inline-flex min-h-[42px] w-9 shrink-0 items-center justify-center rounded-xl border border-slate-700/90 bg-slate-900 text-sm font-bold text-slate-200 transition active:scale-95 hover:border-cyan-400"
+                            >
+                              ±
+                            </button>
+                            <input
+                              aria-label={`${sub.label} Marks`}
+                              type="number"
+                              step="any"
+                              inputMode="decimal"
+                              placeholder="0"
+                              value={marks[sub.key]}
+                              onChange={(e) =>
+                                setMarks((prev) => ({
+                                  ...prev,
+                                  [sub.key]: e.target.value,
+                                }))
+                              }
+                              className="font-mono-num min-h-[42px] w-full rounded-xl border border-slate-700/90 bg-[#0d1322] px-2.5 text-sm font-bold text-white placeholder:text-slate-600 outline-none focus:border-cyan-400"
+                            />
+                          </div>
                         </label>
 
                         <label className="block">

@@ -217,4 +217,32 @@ describe('benchmarks engine', () => {
     expect(hits.anyHit).toBe(true);
     expect(formatExamDate('2026-12-07')).toContain('Dec');
   });
+
+  it('detectNewBenchmarks_doesNotFireOnEditWithoutBeatingPriorRecord', () => {
+    const existingPeak = makeTest({
+      id: 'peak-1',
+      examType: 'WTM',
+      marks: { maths: 90, physics: 85, chemistry: 75 }, // 250
+      air: { overall: 500, maths: 300 },
+    });
+    const runnerUp = makeTest({
+      id: 'runner-2',
+      examType: 'WTM',
+      marks: { maths: 70, physics: 70, chemistry: 70 }, // 210
+      air: { overall: 1200 },
+    });
+
+    const editedSame = makeTest({
+      ...existingPeak,
+      title: 'Attached PDFs',
+      questionPdfId: 'q-1',
+    });
+    expect(detectNewBenchmarks([existingPeak, runnerUp], editedSame).anyHit).toBe(false);
+
+    const editedLower = makeTest({
+      ...existingPeak,
+      marks: { maths: 85, physics: 85, chemistry: 75 }, // 245 (lower than 250, higher than 210)
+    });
+    expect(detectNewBenchmarks([existingPeak, runnerUp], editedLower).anyHit).toBe(false);
+  });
 });
