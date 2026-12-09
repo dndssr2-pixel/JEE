@@ -37,6 +37,7 @@ export interface StoredPdf {
   size: number;
   mimeType: string;
   blob: Blob;
+  data?: ArrayBuffer;
   createdAt: number;
 }
 
