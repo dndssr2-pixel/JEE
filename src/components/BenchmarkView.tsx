@@ -113,7 +113,7 @@ export function BenchmarkView({
           fps={30}
           loop
           autoPlay
-          controls
+          clickToPlay
           style={{
             width: '100%',
             aspectRatio: '720 / 440',
@@ -138,7 +138,7 @@ export function BenchmarkView({
             </div>
           </div>
           <span className="rounded-full bg-slate-800 px-2.5 py-1 text-[10px] font-semibold text-slate-300">
-            {summary.testCount} tests
+            {summary.testCount} {summary.testCount === 1 ? 'test' : 'tests'}
           </span>
         </div>
 

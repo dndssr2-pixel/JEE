@@ -93,16 +93,17 @@ export async function importBackupZip(file: Blob): Promise<ImportSummary> {
 
     if (!seenRestoredPdfs.has(pdfId)) {
       seenRestoredPdfs.add(pdfId);
-      const bytes = await zipEntry.async('uint8array');
+      const buffer = await zipEntry.async('arraybuffer');
       const meta = pdfMeta[pdfId];
       const mimeType = meta?.mimeType || 'application/pdf';
-      const blob = new Blob([bytes], { type: mimeType });
+      const blob = new Blob([buffer], { type: mimeType });
       pdfsToAdd.push({
         id: pdfId,
         name: meta?.name || fallbackName,
         size: meta?.size ?? blob.size,
         mimeType,
         blob,
+        data: buffer,
         createdAt: meta?.createdAt ?? Date.now(),
       });
     }

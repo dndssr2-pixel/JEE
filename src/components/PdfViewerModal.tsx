@@ -48,7 +48,7 @@ export function PdfViewerModal({
     }
 
     let cancelled = false;
-    let activeDoc: PDFDocumentProxy | null = null;
+    let activeTask: ReturnType<typeof getDocument> | null = null;
     let createdUrl: string | null = null;
 
     setLoading(true);
@@ -72,12 +72,12 @@ export function PdfViewerModal({
         const raw = record.data ?? (await blobToArrayBuffer(record.blob));
         const copy = new Uint8Array(raw.slice(0));
         const task = getDocument({ data: copy });
+        activeTask = task;
         const doc = await task.promise;
         if (cancelled) {
-          doc.destroy?.();
+          void task.destroy?.();
           return;
         }
-        activeDoc = doc;
         setPdfDoc(doc);
         setNumPages(doc.numPages);
       } catch (err) {
@@ -93,7 +93,7 @@ export function PdfViewerModal({
 
     return () => {
       cancelled = true;
-      if (activeDoc) activeDoc.destroy?.();
+      void activeTask?.destroy?.();
       if (createdUrl) URL.revokeObjectURL(createdUrl);
     };
   }, [pdfId]);
