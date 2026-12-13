@@ -1,0 +1,244 @@
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { AiSolverDrawer } from './AiSolverDrawer';
+
+const mockSolve = vi.fn();
+const mockGetPdf = vi.fn();
+
+vi.mock('../lib/gemini', async () => {
+  const actual = await vi.importActual<typeof import('../lib/gemini')>(
+    '../lib/gemini',
+  );
+  return {
+    ...actual,
+    solveQuestionWithGemini: (...args: unknown[]) => mockSolve(...args),
+  };
+});
+
+vi.mock('../lib/db', () => ({
+  getPdf: (id: string) => mockGetPdf(id),
+  blobToArrayBuffer: async (blob: Blob) => {
+    if (typeof blob.arrayBuffer === 'function') return blob.arrayBuffer();
+    return new ArrayBuffer(16);
+  },
+}));
+
+describe('AiSolverDrawer', () => {
+  beforeEach(() => {
+    localStorage.clear();
+    vi.clearAllMocks();
+  });
+
+  it('AiSolverDrawer_onboardsApiKeyAndSolvesQuestionNumber', async () => {
+    mockSolve.mockResolvedValue({
+      answerText: '### Final Answer\n$v = \\sqrt{2gh}$',
+      model: 'gemini-2.5-flash',
+    });
+
+    const captureCurrentPageJpeg = vi
+      .fn()
+      .mockResolvedValue('data:image/jpeg;base64,ABC');
+
+    render(
+      <AiSolverDrawer
+        open
+        pdfId="q-pdf-1"
+        currentPage={2}
+        captureCurrentPageJpeg={captureCurrentPageJpeg}
+        questionPdfSize={500_000}
+        examContext={{ examType: 'WTM', title: 'WTM-14' }}
+        onClose={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByText(/Connect Gemini AI/i)).toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText('Gemini API Key'), {
+      target: { value: '  AIza-live-key  ' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: /Save Key/i }));
+
+    expect(localStorage.getItem('jee_tracker_gemini_api_key')).toBe(
+      'AIza-live-key',
+    );
+
+    fireEvent.change(screen.getByLabelText('Question Number'), {
+      target: { value: '14' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: /^Solve$/i }));
+
+    await waitFor(() => expect(mockSolve).toHaveBeenCalledTimes(1));
+    expect(mockSolve.mock.calls[0][0]).toMatchObject({
+      apiKey: 'AIza-live-key',
+      model: 'gemini-2.5-flash',
+      questionNumber: '14',
+      mode: 'page',
+      pageNumber: 2,
+      pageImageDataUrl: 'data:image/jpeg;base64,ABC',
+    });
+
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: /Copy/i })).toBeInTheDocument(),
+    );
+    expect(screen.getByText(/Final Answer/i)).toBeInTheDocument();
+  });
+
+  it('AiSolverDrawer_disablesFullPdfWhenQuestionOrCombinedExceeds12MB', () => {
+    localStorage.setItem('jee_tracker_gemini_api_key', 'AIza-ok');
+
+    const { rerender } = render(
+      <AiSolverDrawer
+        open
+        pdfId="big-q"
+        currentPage={1}
+        captureCurrentPageJpeg={vi.fn()}
+        questionPdfSize={13 * 1024 * 1024}
+        onClose={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByRole('button', { name: /Full PDF/i })).toBeDisabled();
+    expect(screen.getByText(/12 MB/i)).toBeInTheDocument();
+
+    rerender(
+      <AiSolverDrawer
+        open
+        pdfId="combo-q"
+        currentPage={1}
+        captureCurrentPageJpeg={vi.fn()}
+        questionPdfSize={8 * 1024 * 1024}
+        relatedAnswerPdfId="ans-1"
+        relatedAnswerPdfSize={5 * 1024 * 1024}
+        onClose={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByRole('button', { name: /Full PDF/i })).not.toBeDisabled();
+
+    fireEvent.click(screen.getByRole('button', { name: /Check Answer PDF/i }));
+    expect(screen.getByRole('button', { name: /Full PDF/i })).toBeDisabled();
+  });
+
+  it('AiSolverDrawer_supportsFollowUpAndCachesSameQuestion', async () => {
+    localStorage.setItem('jee_tracker_gemini_api_key', 'AIza-ok');
+    mockSolve
+      .mockResolvedValueOnce({
+        answerText: 'Initial solution for Q14',
+        model: 'gemini-2.5-flash',
+      })
+      .mockResolvedValueOnce({
+        answerText: 'Step 2 uses conservation of energy.',
+        model: 'gemini-2.5-flash',
+      });
+
+    render(
+      <AiSolverDrawer
+        open
+        pdfId="q-cache"
+        currentPage={1}
+        captureCurrentPageJpeg={vi
+          .fn()
+          .mockResolvedValue('data:image/jpeg;base64,XYZ')}
+        questionPdfSize={100_000}
+        onClose={vi.fn()}
+      />,
+    );
+
+    fireEvent.change(screen.getByLabelText('Question Number'), {
+      target: { value: '14' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: /^Solve$/i }));
+
+    await waitFor(() =>
+      expect(screen.getByText('Initial solution for Q14')).toBeInTheDocument(),
+    );
+    expect(mockSolve).toHaveBeenCalledTimes(1);
+
+    fireEvent.change(screen.getByLabelText('Follow-up question'), {
+      target: { value: 'Explain step 2' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: /Send follow-up/i }));
+
+    await waitFor(() =>
+      expect(
+        screen.getByText('Step 2 uses conservation of energy.'),
+      ).toBeInTheDocument(),
+    );
+    expect(mockSolve).toHaveBeenCalledTimes(2);
+    expect(mockSolve.mock.calls[1][0].history).toHaveLength(3);
+
+    // Solve another question and then return to Q14 -> hits cache without re-fetching
+    mockSolve.mockResolvedValueOnce({
+      answerText: 'Solution for Q15',
+      model: 'gemini-2.5-flash',
+    });
+    fireEvent.change(screen.getByLabelText('Question Number'), {
+      target: { value: '15' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: /^Solve$/i }));
+    await waitFor(() =>
+      expect(screen.getByText('Solution for Q15')).toBeInTheDocument(),
+    );
+    expect(mockSolve).toHaveBeenCalledTimes(3);
+
+    fireEvent.change(screen.getByLabelText('Question Number'), {
+      target: { value: '14' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: /^Solve$/i }));
+    await waitFor(() =>
+      expect(screen.getByText('Initial solution for Q14')).toBeInTheDocument(),
+    );
+    expect(mockSolve).toHaveBeenCalledTimes(3);
+  });
+
+  it('AiSolverDrawer_ignoresStaleResponseAfterPdfSwitch', async () => {
+    localStorage.setItem('jee_tracker_gemini_api_key', 'AIza-ok');
+    let resolvePending!: (val: { answerText: string; model: 'gemini-2.5-flash' }) => void;
+
+    mockSolve.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolvePending = resolve;
+        }),
+    );
+
+    const capture = vi.fn().mockResolvedValue('data:image/jpeg;base64,AAA');
+
+    const { rerender } = render(
+      <AiSolverDrawer
+        open
+        pdfId="pdf-A"
+        currentPage={1}
+        captureCurrentPageJpeg={capture}
+        onClose={vi.fn()}
+      />,
+    );
+
+    fireEvent.change(screen.getByLabelText('Question Number'), {
+      target: { value: '5' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: /^Solve$/i }));
+
+    await waitFor(() => expect(mockSolve).toHaveBeenCalledTimes(1));
+
+    rerender(
+      <AiSolverDrawer
+        open
+        pdfId="pdf-B"
+        currentPage={1}
+        captureCurrentPageJpeg={capture}
+        onClose={vi.fn()}
+      />,
+    );
+
+    resolvePending({
+      answerText: 'STALE SOLUTION FROM PDF A',
+      model: 'gemini-2.5-flash',
+    });
+
+    await new Promise((r) => setTimeout(r, 20));
+    expect(
+      screen.queryByText('STALE SOLUTION FROM PDF A'),
+    ).not.toBeInTheDocument();
+  });
+});
