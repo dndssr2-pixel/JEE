@@ -35,3 +35,10 @@
 .safe-pt {
   padding-top: max(0.75rem, env(safe-area-inset-top));
 }
+
+.katex-display {
+  overflow-x: auto;
+  overflow-y: hidden;
+  padding: 0.25rem 0;
+  max-width: 100%;
+}
