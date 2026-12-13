@@ -408,9 +408,9 @@ export function AiSolverDrawer({
                   AI Question Solver
                 </h3>
                 <p className="text-[10px] text-slate-400">
-                  {model === 'gemini-2.5-pro'
-                    ? 'Gemini 2.5 Pro'
-                    : 'Gemini 2.5 Flash'}
+                  {model === 'gemini-3.5-flash'
+                    ? 'Gemini 3.5 Flash'
+                    : 'Gemini 3.5 Flash-Lite'}
                 </p>
               </div>
             </div>
@@ -479,25 +479,25 @@ export function AiSolverDrawer({
                 <div className="grid grid-cols-2 gap-1.5">
                   <button
                     type="button"
-                    onClick={() => handleModelChange('gemini-2.5-flash')}
+                    onClick={() => handleModelChange('gemini-3.5-flash-lite')}
                     className={`min-h-[36px] rounded-xl px-2 text-[11px] font-bold ${
-                      model === 'gemini-2.5-flash'
+                      model === 'gemini-3.5-flash-lite'
                         ? 'bg-cyan-500/20 text-cyan-200 ring-1 ring-cyan-400/50'
                         : 'bg-slate-900 text-slate-400'
                     }`}
                   >
-                    2.5 Flash (Fast)
+                    3.5 Flash-Lite (Fast)
                   </button>
                   <button
                     type="button"
-                    onClick={() => handleModelChange('gemini-2.5-pro')}
+                    onClick={() => handleModelChange('gemini-3.5-flash')}
                     className={`min-h-[36px] rounded-xl px-2 text-[11px] font-bold ${
-                      model === 'gemini-2.5-pro'
+                      model === 'gemini-3.5-flash'
                         ? 'bg-violet-500/20 text-violet-200 ring-1 ring-violet-400/50'
                         : 'bg-slate-900 text-slate-400'
                     }`}
                   >
-                    2.5 Pro (Deep)
+                    3.5 Flash (Deep)
                   </button>
                 </div>
 

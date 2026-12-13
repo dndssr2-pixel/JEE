@@ -27,13 +27,13 @@ describe('AiSolverDrawer', () => {
   beforeEach(() => {
     localStorage.clear();
     clearSolverSessionCache();
-    vi.clearAllMocks();
+    vi.resetAllMocks();
   });
 
   it('AiSolverDrawer_onboardsApiKeyAndSolvesQuestionNumber', async () => {
     mockSolve.mockResolvedValue({
       answerText: '### Final Answer\n$v = \\sqrt{2gh}$',
-      model: 'gemini-2.5-flash',
+      model: 'gemini-3.5-flash-lite',
     });
 
     const captureCurrentPageJpeg = vi
@@ -71,7 +71,7 @@ describe('AiSolverDrawer', () => {
     await waitFor(() => expect(mockSolve).toHaveBeenCalledTimes(1));
     expect(mockSolve.mock.calls[0][0]).toMatchObject({
       apiKey: 'AIza-live-key',
-      model: 'gemini-2.5-flash',
+      model: 'gemini-3.5-flash-lite',
       questionNumber: '14',
       mode: 'page',
       pageNumber: 2,
@@ -257,14 +257,14 @@ describe('AiSolverDrawer', () => {
     );
 
     fireEvent.click(screen.getByRole('button', { name: /AI settings/i }));
-    fireEvent.click(screen.getByRole('button', { name: /2\.5 Pro/i }));
+    fireEvent.click(screen.getByRole('button', { name: /3\.5 Flash \(Deep\)/i }));
     fireEvent.click(screen.getByRole('button', { name: /Save/i }));
 
     expect(localStorage.getItem('jee_tracker_gemini_api_key')).toBe(
       'AIza-keep-me',
     );
     expect(localStorage.getItem('jee_tracker_gemini_model')).toBe(
-      'gemini-2.5-pro',
+      'gemini-3.5-flash',
     );
     expect(screen.getByLabelText('Question Number')).toBeInTheDocument();
   });
@@ -273,12 +273,12 @@ describe('AiSolverDrawer', () => {
     localStorage.setItem('jee_tracker_gemini_api_key', 'AIza-ok');
     mockSolve
       .mockResolvedValueOnce({
-        answerText: 'Flash answer for Q14',
-        model: 'gemini-2.5-flash',
+        answerText: 'Flash-Lite answer for Q14',
+        model: 'gemini-3.5-flash-lite',
       })
       .mockResolvedValueOnce({
-        answerText: 'Pro answer for Q14',
-        model: 'gemini-2.5-pro',
+        answerText: 'Flash-Deep answer for Q14',
+        model: 'gemini-3.5-flash',
       });
 
     const capture = vi.fn().mockResolvedValue('data:image/jpeg;base64,AAA');
@@ -298,7 +298,7 @@ describe('AiSolverDrawer', () => {
     });
     fireEvent.click(screen.getByRole('button', { name: /^Solve$/i }));
     await waitFor(() =>
-      expect(screen.getByText('Flash answer for Q14')).toBeInTheDocument(),
+      expect(screen.getByText('Flash-Lite answer for Q14')).toBeInTheDocument(),
     );
     expect(mockSolve).toHaveBeenCalledTimes(1);
 
@@ -320,18 +320,18 @@ describe('AiSolverDrawer', () => {
     });
     fireEvent.click(screen.getByRole('button', { name: /^Solve$/i }));
     await waitFor(() =>
-      expect(screen.getByText('Flash answer for Q14')).toBeInTheDocument(),
+      expect(screen.getByText('Flash-Lite answer for Q14')).toBeInTheDocument(),
     );
     expect(mockSolve).toHaveBeenCalledTimes(1);
 
-    // Switch to Gemini 2.5 Pro and re-solve Q14 -> must bypass Flash cache
+    // Switch to Gemini 3.5 Flash (Deep) and re-solve Q14 -> must bypass Flash-Lite cache
     fireEvent.click(screen.getByRole('button', { name: /AI settings/i }));
-    fireEvent.click(screen.getByRole('button', { name: /2\.5 Pro/i }));
+    fireEvent.click(screen.getByRole('button', { name: /3\.5 Flash \(Deep\)/i }));
     fireEvent.click(screen.getByRole('button', { name: /Save/i }));
 
     fireEvent.click(screen.getByRole('button', { name: /^Solve$/i }));
     await waitFor(() =>
-      expect(screen.getByText('Pro answer for Q14')).toBeInTheDocument(),
+      expect(screen.getByText('Flash-Deep answer for Q14')).toBeInTheDocument(),
     );
     expect(mockSolve).toHaveBeenCalledTimes(2);
   });

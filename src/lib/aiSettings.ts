@@ -1,4 +1,4 @@
-export type GeminiModel = 'gemini-2.5-flash' | 'gemini-2.5-pro';
+export type GeminiModel = 'gemini-3.5-flash-lite' | 'gemini-3.5-flash';
 
 const API_KEY_STORAGE_KEY = 'jee_tracker_gemini_api_key';
 const MODEL_STORAGE_KEY = 'jee_tracker_gemini_model';
@@ -36,13 +36,13 @@ export function clearGeminiApiKey(): void {
 export function getGeminiModel(): GeminiModel {
   try {
     const stored = localStorage.getItem(MODEL_STORAGE_KEY);
-    if (stored === 'gemini-2.5-pro' || stored === 'gemini-2.5-flash') {
+    if (stored === 'gemini-3.5-flash' || stored === 'gemini-3.5-flash-lite') {
       return stored;
     }
   } catch {
     // Ignore
   }
-  return 'gemini-2.5-flash';
+  return 'gemini-3.5-flash-lite';
 }
 
 export function setGeminiModel(model: GeminiModel): void {

@@ -25,14 +25,18 @@ describe('aiSettings & Gemini client', () => {
 
   it('aiSettings_trimsAndPersistsKeyAndModelInLocalStorage', () => {
     expect(getGeminiApiKey()).toBe('');
-    expect(getGeminiModel()).toBe('gemini-2.5-flash');
+    expect(getGeminiModel()).toBe('gemini-3.5-flash-lite');
+
+    // Legacy deprecated 2.5 values fall back to gemini-3.5-flash-lite
+    localStorage.setItem('jee_tracker_gemini_model', 'gemini-2.5-flash');
+    expect(getGeminiModel()).toBe('gemini-3.5-flash-lite');
 
     const saved = setGeminiApiKey('  AIza-test-key \n');
     expect(saved).toBe('AIza-test-key');
     expect(getGeminiApiKey()).toBe('AIza-test-key');
 
-    setGeminiModel('gemini-2.5-pro');
-    expect(getGeminiModel()).toBe('gemini-2.5-pro');
+    setGeminiModel('gemini-3.5-flash');
+    expect(getGeminiModel()).toBe('gemini-3.5-flash');
 
     expect(setGeminiApiKey('   ')).toBe('');
     expect(getGeminiApiKey()).toBe('');
@@ -52,7 +56,7 @@ describe('aiSettings & Gemini client', () => {
     await expect(
       solveQuestionWithGemini({
         apiKey: 'AIza-key',
-        model: 'gemini-2.5-flash',
+        model: 'gemini-3.5-flash-lite',
         questionNumber: '14',
         mode: 'full_pdf',
         questionPdfBuffer: eightMb,
@@ -84,7 +88,7 @@ describe('aiSettings & Gemini client', () => {
 
     const result = await solveQuestionWithGemini({
       apiKey: 'AIza-test-123',
-      model: 'gemini-2.5-pro',
+      model: 'gemini-3.5-flash',
       questionNumber: 'Q14',
       mode: 'page',
       pageNumber: 3,
@@ -94,12 +98,12 @@ describe('aiSettings & Gemini client', () => {
     });
 
     expect(result.answerText).toContain('Conservation of angular momentum');
-    expect(result.model).toBe('gemini-2.5-pro');
+    expect(result.model).toBe('gemini-3.5-flash');
 
     expect(fetchMock).toHaveBeenCalledTimes(1);
     const [url, init] = fetchMock.mock.calls[0];
     expect(url).toBe(
-      'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-pro:generateContent',
+      'https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash:generateContent',
     );
     expect(init.headers['x-goog-api-key']).toBe('AIza-test-123');
 
@@ -139,7 +143,7 @@ describe('aiSettings & Gemini client', () => {
     await expect(
       solveQuestionWithGemini({
         apiKey: 'bad-key',
-        model: 'gemini-2.5-flash',
+        model: 'gemini-3.5-flash-lite',
         questionNumber: '1',
         mode: 'page',
         pageImageDataUrl: 'data:image/jpeg;base64,AAA',
@@ -158,7 +162,7 @@ describe('aiSettings & Gemini client', () => {
     await expect(
       solveQuestionWithGemini({
         apiKey: 'AIza-ok',
-        model: 'gemini-2.5-flash',
+        model: 'gemini-3.5-flash-lite',
         questionNumber: '1',
         mode: 'page',
         pageImageDataUrl: 'data:image/jpeg;base64,AAA',
@@ -173,7 +177,7 @@ describe('aiSettings & Gemini client', () => {
     await expect(
       solveQuestionWithGemini({
         apiKey: 'AIza-ok',
-        model: 'gemini-2.5-flash',
+        model: 'gemini-3.5-flash-lite',
         questionNumber: '1',
         mode: 'page',
         pageImageDataUrl: 'data:image/jpeg;base64,AAA',
@@ -192,7 +196,7 @@ describe('aiSettings & Gemini client', () => {
 
     const res = await solveQuestionWithGemini({
       apiKey: 'AIza-ok',
-      model: 'gemini-2.5-flash',
+      model: 'gemini-3.5-flash-lite',
       questionNumber: '14',
       mode: 'page',
       pageImageDataUrl: 'data:image/jpeg;base64,AAA',
@@ -217,7 +221,7 @@ describe('aiSettings & Gemini client', () => {
     await expect(
       solveQuestionWithGemini({
         apiKey: '   ',
-        model: 'gemini-2.5-flash',
+        model: 'gemini-3.5-flash-lite',
         questionNumber: '1',
         mode: 'page',
         pageImageDataUrl: 'data:image/jpeg;base64,AAA',
@@ -228,7 +232,7 @@ describe('aiSettings & Gemini client', () => {
     await expect(
       solveQuestionWithGemini({
         apiKey: 'AIza-ok',
-        model: 'gemini-2.5-flash',
+        model: 'gemini-3.5-flash-lite',
         questionNumber: '1',
         mode: 'page',
         pageImageDataUrl: 'data:image/jpeg;base64,AAA',
