@@ -210,4 +210,69 @@ describe('PdfViewerModal', () => {
     ).toBeInTheDocument();
     expect(screen.getByTestId('pdf-page-indicator')).toHaveTextContent('Page 1 / 1');
   });
+
+  it('PdfViewerModal_keepsPdfCanvasIntactWhenAiSolverErrorsOffline', async () => {
+    localStorage.setItem('jee_tracker_gemini_api_key', 'AIza-ok');
+    const origOnLine = navigator.onLine;
+    Object.defineProperty(navigator, 'onLine', {
+      configurable: true,
+      get: () => false,
+    });
+
+    try {
+      mockGetPdf.mockResolvedValue({
+        id: 'pdf-offline',
+        name: 'question.pdf',
+        size: 2048,
+        mimeType: 'application/pdf',
+        blob: new Blob(['%PDF-1.4'], { type: 'application/pdf' }),
+        data: new ArrayBuffer(8),
+        createdAt: 1000,
+      });
+
+      mockGetDocument.mockReturnValue({
+        promise: Promise.resolve({
+          numPages: 1,
+          getPage: vi.fn().mockResolvedValue({
+            getViewport: ({ scale }: { scale: number }) => ({
+              width: 300 * scale,
+              height: 400 * scale,
+            }),
+            render: () => ({ promise: Promise.resolve(), cancel: vi.fn() }),
+          }),
+          destroy: vi.fn(),
+        }),
+      });
+
+      render(
+        <PdfViewerModal
+          pdfId="pdf-offline"
+          label="Question Paper PDF"
+          onClose={vi.fn()}
+        />,
+      );
+
+      await waitFor(() =>
+        expect(screen.getByTestId('pdf-page-indicator')).toHaveTextContent('Page 1 / 1'),
+      );
+
+      fireEvent.click(screen.getByRole('button', { name: /AI Solve/i }));
+      fireEvent.change(screen.getByLabelText('Question Number'), {
+        target: { value: '3' },
+      });
+      fireEvent.click(screen.getByRole('button', { name: /^Solve$/i }));
+
+      await waitFor(() =>
+        expect(screen.getByText(/offline/i)).toBeInTheDocument(),
+      );
+      expect(screen.getByTestId('pdf-page-indicator')).toHaveTextContent('Page 1 / 1');
+      expect(screen.queryByText('Could not load PDF')).not.toBeInTheDocument();
+    } finally {
+      Object.defineProperty(navigator, 'onLine', {
+        configurable: true,
+        get: () => origOnLine,
+      });
+      localStorage.clear();
+    }
+  });
 });

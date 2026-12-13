@@ -30,6 +30,7 @@ import { blobToArrayBuffer, getPdf } from '../lib/db';
 import {
   MAX_INLINE_RAW_BYTES,
   buildSolvePrompt,
+  isAbortError,
   solveQuestionWithGemini,
   type AiTurn,
 } from '../lib/gemini';
@@ -45,6 +46,27 @@ interface AiSolverDrawerProps {
   relatedAnswerPdfSize?: number;
   examContext?: { examType: ExamType; title?: string };
   onClose: () => void;
+}
+
+interface ConversationMediaContext {
+  mode: 'page' | 'full_pdf';
+  pageNumber: number;
+  checkAnswerPdf: boolean;
+  model: GeminiModel;
+  pageImageDataUrl?: string;
+  questionPdfBuffer?: ArrayBuffer;
+  answerPdfBuffer?: ArrayBuffer;
+}
+
+interface CachedConversation {
+  turns: AiTurn[];
+  context: ConversationMediaContext;
+}
+
+const sessionSolverCache = new Map<string, CachedConversation>();
+
+export function clearSolverSessionCache(): void {
+  sessionSolverCache.clear();
 }
 
 export function AiSolverDrawer({
@@ -76,7 +98,10 @@ export function AiSolverDrawer({
   const [error, setError] = useState<string | null>(null);
   const [copied, setCopied] = useState<boolean>(false);
 
-  const cacheRef = useRef<Map<string, AiTurn[]>>(new Map());
+  const activeThreadRef = useRef<{
+    cacheKey: string;
+    context: ConversationMediaContext;
+  } | null>(null);
   const abortRef = useRef<AbortController | null>(null);
   const requestSeqRef = useRef<number>(0);
   const activePdfRef = useRef<string>(pdfId);
@@ -86,6 +111,7 @@ export function AiSolverDrawer({
     abortRef.current?.abort();
     abortRef.current = null;
     requestSeqRef.current += 1;
+    activeThreadRef.current = null;
     setTurns([]);
     setActiveQuestion('');
     setError(null);
@@ -98,6 +124,7 @@ export function AiSolverDrawer({
   useEffect(() => {
     return () => {
       abortRef.current?.abort();
+      requestSeqRef.current += 1;
     };
   }, []);
 
@@ -117,16 +144,27 @@ export function AiSolverDrawer({
       ? 'Question + Answer PDF exceed 12 MB combined — use This Page.'
       : null;
 
-  const buildCacheKey = (qNo: string, activeMode: 'page' | 'full_pdf') =>
-    `${pdfId}:${activeMode}:${activeMode === 'page' ? currentPage : 'all'}:${checkAnswerPdf ? 'ans' : 'noans'}:${qNo.trim().toLowerCase()}`;
+  const buildCacheKey = (
+    qNo: string,
+    activeMode: 'page' | 'full_pdf',
+    activeModel: GeminiModel,
+  ) =>
+    `${pdfId}:${activeModel}:${activeMode}:${activeMode === 'page' ? currentPage : 'all'}:${checkAnswerPdf ? 'ans' : 'noans'}:${qNo.trim().toLowerCase()}`;
 
   const handleSaveKey = (e: FormEvent) => {
     e.preventDefault();
-    const saved = setGeminiApiKey(keyDraft);
-    if (!saved) {
+    const trimmed = keyDraft.trim();
+    if (!trimmed) {
+      if (apiKey) {
+        setShowSettings(false);
+        setError(null);
+        return;
+      }
       setError('Please enter a valid Gemini API key.');
       return;
     }
+
+    const saved = setGeminiApiKey(trimmed);
     setApiKey(saved);
     setKeyDraft('');
     setShowSettings(false);
@@ -138,6 +176,7 @@ export function AiSolverDrawer({
     setApiKey('');
     setKeyDraft('');
     setShowSettings(false);
+    setError(null);
   };
 
   const handleModelChange = (nextModel: GeminiModel) => {
@@ -185,11 +224,12 @@ export function AiSolverDrawer({
     }
 
     const effectiveMode = fullPdfDisabled && mode === 'full_pdf' ? 'page' : mode;
-    const cacheKey = buildCacheKey(qNo, effectiveMode);
-    const cached = cacheRef.current.get(cacheKey);
+    const cacheKey = buildCacheKey(qNo, effectiveMode, model);
+    const cached = sessionSolverCache.get(cacheKey);
     if (cached) {
       setActiveQuestion(qNo);
-      setTurns(cached);
+      setTurns(cached.turns);
+      activeThreadRef.current = { cacheKey, context: cached.context };
       setError(null);
       return;
     }
@@ -199,6 +239,9 @@ export function AiSolverDrawer({
     abortRef.current = controller;
     const seq = ++requestSeqRef.current;
     const targetPdfId = pdfId;
+    const targetPage = currentPage;
+    const targetModel = model;
+    const targetCheckAnswer = checkAnswerPdf;
 
     setLoading(true);
     setError(null);
@@ -206,25 +249,37 @@ export function AiSolverDrawer({
 
     try {
       const media = await loadMediaInputs(effectiveMode);
+      if (
+        controller.signal.aborted ||
+        seq !== requestSeqRef.current ||
+        activePdfRef.current !== targetPdfId
+      ) {
+        return;
+      }
+
       const result = await solveQuestionWithGemini({
         apiKey,
-        model,
+        model: targetModel,
         questionNumber: qNo,
         mode: effectiveMode,
-        pageNumber: currentPage,
+        pageNumber: targetPage,
         ...media,
         examContext,
         signal: controller.signal,
       });
 
-      if (seq !== requestSeqRef.current || activePdfRef.current !== targetPdfId) {
+      if (
+        controller.signal.aborted ||
+        seq !== requestSeqRef.current ||
+        activePdfRef.current !== targetPdfId
+      ) {
         return;
       }
 
       const initialPrompt = buildSolvePrompt({
         questionNumber: qNo,
         mode: effectiveMode,
-        pageNumber: currentPage,
+        pageNumber: targetPage,
         hasAnswerSheet: Boolean(media.answerPdfBuffer),
         examContext,
       });
@@ -232,10 +287,18 @@ export function AiSolverDrawer({
         { role: 'user', text: initialPrompt },
         { role: 'model', text: result.answerText },
       ];
-      cacheRef.current.set(cacheKey, nextTurns);
+      const context: ConversationMediaContext = {
+        mode: effectiveMode,
+        pageNumber: targetPage,
+        checkAnswerPdf: targetCheckAnswer,
+        model: targetModel,
+        ...media,
+      };
+      sessionSolverCache.set(cacheKey, { turns: nextTurns, context });
+      activeThreadRef.current = { cacheKey, context };
       setTurns(nextTurns);
     } catch (err) {
-      if (err instanceof DOMException && err.name === 'AbortError') return;
+      if (isAbortError(err)) return;
       if (seq !== requestSeqRef.current || activePdfRef.current !== targetPdfId) {
         return;
       }
@@ -250,16 +313,15 @@ export function AiSolverDrawer({
   const handleFollowUp = async (e: FormEvent) => {
     e.preventDefault();
     const msg = followUp.trim();
-    if (!msg || turns.length === 0 || !activeQuestion) return;
-
-    const effectiveMode = fullPdfDisabled && mode === 'full_pdf' ? 'page' : mode;
-    const cacheKey = buildCacheKey(activeQuestion, effectiveMode);
+    const activeThread = activeThreadRef.current;
+    if (!msg || turns.length === 0 || !activeQuestion || !activeThread) return;
 
     abortRef.current?.abort();
     const controller = new AbortController();
     abortRef.current = controller;
     const seq = ++requestSeqRef.current;
     const targetPdfId = pdfId;
+    const { context, cacheKey } = activeThread;
 
     const historyWithNext: AiTurn[] = [...turns, { role: 'user', text: msg }];
     setLoading(true);
@@ -267,20 +329,25 @@ export function AiSolverDrawer({
     setFollowUp('');
 
     try {
-      const media = await loadMediaInputs(effectiveMode);
       const result = await solveQuestionWithGemini({
         apiKey,
-        model,
+        model: context.model,
         questionNumber: activeQuestion,
-        mode: effectiveMode,
-        pageNumber: currentPage,
-        ...media,
+        mode: context.mode,
+        pageNumber: context.pageNumber,
+        pageImageDataUrl: context.pageImageDataUrl,
+        questionPdfBuffer: context.questionPdfBuffer,
+        answerPdfBuffer: context.answerPdfBuffer,
         examContext,
         history: historyWithNext,
         signal: controller.signal,
       });
 
-      if (seq !== requestSeqRef.current || activePdfRef.current !== targetPdfId) {
+      if (
+        controller.signal.aborted ||
+        seq !== requestSeqRef.current ||
+        activePdfRef.current !== targetPdfId
+      ) {
         return;
       }
 
@@ -288,10 +355,10 @@ export function AiSolverDrawer({
         ...historyWithNext,
         { role: 'model', text: result.answerText },
       ];
-      cacheRef.current.set(cacheKey, updated);
+      sessionSolverCache.set(cacheKey, { turns: updated, context });
       setTurns(updated);
     } catch (err) {
-      if (err instanceof DOMException && err.name === 'AbortError') return;
+      if (isAbortError(err)) return;
       if (seq !== requestSeqRef.current || activePdfRef.current !== targetPdfId) {
         return;
       }
@@ -353,7 +420,10 @@ export function AiSolverDrawer({
                 <button
                   type="button"
                   aria-label="AI settings"
-                  onClick={() => setShowSettings((s) => !s)}
+                  onClick={() => {
+                    setShowSettings((s) => !s);
+                    setError(null);
+                  }}
                   className="inline-flex h-8 w-8 items-center justify-center rounded-lg bg-slate-800/80 text-slate-300 hover:text-white"
                 >
                   <Settings2 className="h-3.5 w-3.5" />
@@ -440,7 +510,7 @@ export function AiSolverDrawer({
                     }
                     value={keyDraft}
                     onChange={(e) => setKeyDraft(e.target.value)}
-                    className="min-h-[42px] flex-1 rounded-xl border border-slate-700 bg-[#0d1322] px-3 text-xs text-white placeholder:text-slate-600 outline-none focus:border-cyan-400"
+                    className="min-h-[42px] min-w-0 flex-1 rounded-xl border border-slate-700 bg-[#0d1322] px-3 text-xs text-white placeholder:text-slate-600 outline-none focus:border-cyan-400"
                   />
                   <button
                     type="button"
@@ -461,7 +531,7 @@ export function AiSolverDrawer({
                     type="submit"
                     className="min-h-[40px] flex-1 rounded-xl bg-gradient-to-r from-cyan-500 to-blue-600 px-4 text-xs font-bold text-white"
                   >
-                    Save Key
+                    {apiKey && !keyDraft.trim() ? 'Save Settings' : 'Save Key'}
                   </button>
                   {apiKey && (
                     <button
@@ -488,7 +558,7 @@ export function AiSolverDrawer({
                     placeholder="Enter Q no. (e.g. 14 or Q14)"
                     value={questionNumber}
                     onChange={(e) => setQuestionNumber(e.target.value)}
-                    className="min-h-[44px] flex-1 rounded-xl border border-slate-700 bg-[#070b14] px-3 text-sm text-white placeholder:text-slate-500 outline-none focus:border-cyan-400"
+                    className="min-h-[44px] min-w-0 flex-1 rounded-xl border border-slate-700 bg-[#070b14] px-3 text-sm text-white placeholder:text-slate-500 outline-none focus:border-cyan-400"
                   />
                   <button
                     type="submit"
@@ -572,12 +642,12 @@ export function AiSolverDrawer({
                   {turns.length > 0 && (
                     <div className="space-y-2.5">
                       {turns.map((turn, idx) => {
-                        if (idx === 0) return null; // Hide verbose system-like initial prompt
+                        if (idx === 0) return null;
                         const isModel = turn.role === 'model';
                         return (
                           <div
                             key={`${idx}-${turn.role}`}
-                            className={`rounded-2xl border p-3 text-xs leading-relaxed ${
+                            className={`min-w-0 overflow-x-auto rounded-2xl border p-3 text-xs leading-relaxed ${
                               isModel
                                 ? 'border-slate-800 bg-[#070b14] text-slate-100'
                                 : 'ml-8 border-cyan-500/30 bg-cyan-950/30 text-cyan-100'
@@ -609,7 +679,7 @@ export function AiSolverDrawer({
                             )}
 
                             {isModel ? (
-                              <div className="prose prose-invert prose-xs max-w-none break-words [&_h3]:mt-2 [&_h3]:mb-1 [&_h3]:text-xs [&_h3]:font-bold [&_h3]:text-cyan-200 [&_p]:my-1.5 [&_ol]:my-1.5 [&_ol]:pl-4 [&_ul]:my-1.5 [&_ul]:pl-4">
+                              <div className="max-w-none break-words [&_h3]:mt-2 [&_h3]:mb-1 [&_h3]:text-xs [&_h3]:font-bold [&_h3]:text-cyan-200 [&_p]:my-1.5 [&_ol]:my-1.5 [&_ol]:pl-4 [&_ul]:my-1.5 [&_ul]:pl-4">
                                 <ReactMarkdown
                                   remarkPlugins={[remarkMath]}
                                   rehypePlugins={[rehypeKatex]}
@@ -648,7 +718,7 @@ export function AiSolverDrawer({
                       placeholder={`Ask follow-up on Q${activeQuestion.replace(/^q/i, '')}...`}
                       value={followUp}
                       onChange={(e) => setFollowUp(e.target.value)}
-                      className="min-h-[40px] flex-1 rounded-xl border border-slate-700 bg-[#070b14] px-3 text-xs text-white placeholder:text-slate-500 outline-none focus:border-cyan-400"
+                      className="min-h-[40px] min-w-0 flex-1 rounded-xl border border-slate-700 bg-[#070b14] px-3 text-xs text-white placeholder:text-slate-500 outline-none focus:border-cyan-400"
                     />
                     <button
                       type="submit"

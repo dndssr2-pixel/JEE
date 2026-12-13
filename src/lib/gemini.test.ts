@@ -209,4 +209,32 @@ describe('aiSettings & Gemini client', () => {
     expect(body.contents[1].role).toBe('model');
     expect(body.contents[2].parts[0].text).toBe('Explain step 2 simpler');
   });
+
+  it('gemini_rejectsBlankKeyAndOfflineNavigatorWithoutCallingFetch', async () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal('fetch', fetchMock);
+
+    await expect(
+      solveQuestionWithGemini({
+        apiKey: '   ',
+        model: 'gemini-2.5-flash',
+        questionNumber: '1',
+        mode: 'page',
+        pageImageDataUrl: 'data:image/jpeg;base64,AAA',
+      }),
+    ).rejects.toThrow(/Gemini API key/i);
+
+    vi.stubGlobal('navigator', { onLine: false });
+    await expect(
+      solveQuestionWithGemini({
+        apiKey: 'AIza-ok',
+        model: 'gemini-2.5-flash',
+        questionNumber: '1',
+        mode: 'page',
+        pageImageDataUrl: 'data:image/jpeg;base64,AAA',
+      }),
+    ).rejects.toThrow(/offline/i);
+
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
 });

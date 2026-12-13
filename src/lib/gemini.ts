@@ -40,6 +40,15 @@ interface TextPart {
 
 type GeminiPart = InlinePart | TextPart;
 
+export function isAbortError(err: unknown): boolean {
+  return (
+    typeof err === 'object' &&
+    err !== null &&
+    'name' in err &&
+    (err as { name?: string }).name === 'AbortError'
+  );
+}
+
 export function arrayBufferToBase64(buffer: ArrayBuffer): string {
   const bytes = new Uint8Array(buffer);
   const chunkSize = 8192;
@@ -201,7 +210,7 @@ export async function solveQuestionWithGemini(
       signal: params.signal,
     });
   } catch (err) {
-    if (err instanceof DOMException && err.name === 'AbortError') {
+    if (isAbortError(err)) {
       throw err;
     }
     throw new Error(
