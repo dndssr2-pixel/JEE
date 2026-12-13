@@ -1,6 +1,6 @@
 import { CalendarPlus, Sparkles } from 'lucide-react';
 import type { ExamType, TestEntry } from '../types/test';
-import { TestCard } from './TestCard';
+import { TestCard, type ViewPdfMeta } from './TestCard';
 
 interface TestFeedProps {
   examType: ExamType;
@@ -8,7 +8,7 @@ interface TestFeedProps {
   onAddClick: () => void;
   onEdit: (test: TestEntry) => void;
   onDelete: (id: string) => void;
-  onViewPdf: (pdfId: string, label: string) => void;
+  onViewPdf: (pdfId: string, label: string, meta?: ViewPdfMeta) => void;
 }
 
 export function TestFeed({

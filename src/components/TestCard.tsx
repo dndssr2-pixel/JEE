@@ -9,14 +9,19 @@ import {
 } from 'lucide-react';
 import { useState } from 'react';
 import { formatExamDate } from '../lib/benchmarks';
-import type { SubjectKey, TestEntry } from '../types/test';
+import type { ExamType, SubjectKey, TestEntry } from '../types/test';
+
+export interface ViewPdfMeta {
+  relatedAnswerPdfId?: string;
+  examContext?: { examType: ExamType; title?: string };
+}
 
 interface TestCardProps {
   test: TestEntry;
   index?: number;
   onEdit: (test: TestEntry) => void;
   onDelete: (id: string) => void;
-  onViewPdf: (pdfId: string, label: string) => void;
+  onViewPdf: (pdfId: string, label: string, meta?: ViewPdfMeta) => void;
 }
 
 const SUBJECT_META: {
@@ -219,7 +224,10 @@ export function TestCard({
           disabled={!test.questionPdfId}
           onClick={() =>
             test.questionPdfId &&
-            onViewPdf(test.questionPdfId, 'Question Paper PDF')
+            onViewPdf(test.questionPdfId, 'Question Paper PDF', {
+              relatedAnswerPdfId: test.answerPdfId,
+              examContext: { examType: test.examType, title: test.title },
+            })
           }
           className={`flex min-h-[44px] items-center justify-center gap-1.5 rounded-2xl border px-3 text-xs font-semibold transition active:scale-[0.98] ${
             test.questionPdfId
@@ -238,7 +246,10 @@ export function TestCard({
           data-testid="view-answer-pdf"
           disabled={!test.answerPdfId}
           onClick={() =>
-            test.answerPdfId && onViewPdf(test.answerPdfId, 'Answer Sheet PDF')
+            test.answerPdfId &&
+            onViewPdf(test.answerPdfId, 'Answer Sheet PDF', {
+              examContext: { examType: test.examType, title: test.title },
+            })
           }
           className={`flex min-h-[44px] items-center justify-center gap-1.5 rounded-2xl border px-3 text-xs font-semibold transition active:scale-[0.98] ${
             test.answerPdfId

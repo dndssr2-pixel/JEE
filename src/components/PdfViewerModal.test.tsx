@@ -163,4 +163,51 @@ describe('PdfViewerModal', () => {
     );
     expect(screen.queryByText('Could not load PDF')).not.toBeInTheDocument();
   });
+
+  it('PdfViewerModal_togglesAiSolverDrawerFromHeader', async () => {
+    mockGetPdf.mockResolvedValue({
+      id: 'pdf-ai',
+      name: 'question.pdf',
+      size: 2048,
+      mimeType: 'application/pdf',
+      blob: new Blob(['%PDF-1.4'], { type: 'application/pdf' }),
+      data: new ArrayBuffer(8),
+      createdAt: 1000,
+    });
+
+    mockGetDocument.mockReturnValue({
+      promise: Promise.resolve({
+        numPages: 1,
+        getPage: vi.fn().mockResolvedValue({
+          getViewport: ({ scale }: { scale: number }) => ({
+            width: 300 * scale,
+            height: 400 * scale,
+          }),
+          render: () => ({ promise: Promise.resolve(), cancel: vi.fn() }),
+        }),
+        destroy: vi.fn(),
+      }),
+    });
+
+    render(
+      <PdfViewerModal
+        pdfId="pdf-ai"
+        label="Question Paper PDF"
+        relatedAnswerPdfId="ans-ai"
+        examContext={{ examType: 'WTM', title: 'WTM-15' }}
+        onClose={vi.fn()}
+      />,
+    );
+
+    await waitFor(() =>
+      expect(screen.getByTestId('pdf-page-indicator')).toHaveTextContent('Page 1 / 1'),
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: /AI Solve/i }));
+
+    expect(
+      screen.getByRole('region', { name: /AI Question Solver/i }),
+    ).toBeInTheDocument();
+    expect(screen.getByTestId('pdf-page-indicator')).toHaveTextContent('Page 1 / 1');
+  });
 });

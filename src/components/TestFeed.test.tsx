@@ -87,9 +87,14 @@ describe('TestFeed & TestCard', () => {
     const qBtn = cards[0].querySelector('[data-testid="view-question-pdf"]')!;
     const aBtn = cards[0].querySelector('[data-testid="view-answer-pdf"]')!;
     fireEvent.click(qBtn);
-    expect(onViewPdf).toHaveBeenCalledWith('q-pdf-1', 'Question Paper PDF');
+    expect(onViewPdf).toHaveBeenCalledWith('q-pdf-1', 'Question Paper PDF', {
+      relatedAnswerPdfId: 'a-pdf-1',
+      examContext: { examType: 'WTM', title: 'Newer WTM' },
+    });
     fireEvent.click(aBtn);
-    expect(onViewPdf).toHaveBeenCalledWith('a-pdf-1', 'Answer Sheet PDF');
+    expect(onViewPdf).toHaveBeenCalledWith('a-pdf-1', 'Answer Sheet PDF', {
+      examContext: { examType: 'WTM', title: 'Newer WTM' },
+    });
   });
 
   it('TestFeed_showsEmptyStateWhenNoTests', () => {

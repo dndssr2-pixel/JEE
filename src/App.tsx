@@ -6,6 +6,7 @@ import { BenchmarkView } from './components/BenchmarkView';
 import { MilestoneBurst } from './components/MilestoneBurst';
 import { MobileShell, type ActiveTab } from './components/MobileShell';
 import { PdfViewerModal } from './components/PdfViewerModal';
+import type { ViewPdfMeta } from './components/TestCard';
 import { TestFeed } from './components/TestFeed';
 import {
   TestFormSheet,
@@ -27,6 +28,7 @@ export function App() {
   const [viewerPdf, setViewerPdf] = useState<{
     id: string;
     label: string;
+    meta?: ViewPdfMeta;
   } | null>(null);
 
   const [milestone, setMilestone] = useState<{
@@ -175,7 +177,9 @@ export function App() {
                   onAddClick={handleOpenAdd}
                   onEdit={handleOpenEdit}
                   onDelete={handleDelete}
-                  onViewPdf={(id, label) => setViewerPdf({ id, label })}
+                  onViewPdf={(id, label, meta) =>
+                    setViewerPdf({ id, label, meta })
+                  }
                 />
               )}
 
@@ -186,7 +190,9 @@ export function App() {
                   onAddClick={handleOpenAdd}
                   onEdit={handleOpenEdit}
                   onDelete={handleDelete}
-                  onViewPdf={(id, label) => setViewerPdf({ id, label })}
+                  onViewPdf={(id, label, meta) =>
+                    setViewerPdf({ id, label, meta })
+                  }
                 />
               )}
 
@@ -215,6 +221,8 @@ export function App() {
       <PdfViewerModal
         pdfId={viewerPdf?.id ?? null}
         label={viewerPdf?.label ?? 'PDF Document'}
+        relatedAnswerPdfId={viewerPdf?.meta?.relatedAnswerPdfId}
+        examContext={viewerPdf?.meta?.examContext}
         onClose={() => setViewerPdf(null)}
       />
 

@@ -5,11 +5,14 @@ import {
   Download,
   FileWarning,
   Loader2,
+  Sparkles,
   X,
 } from 'lucide-react';
 import { GlobalWorkerOptions, getDocument, type PDFDocumentProxy } from 'pdfjs-dist';
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { blobToArrayBuffer, getPdf } from '../lib/db';
+import type { ExamType } from '../types/test';
+import { AiSolverDrawer } from './AiSolverDrawer';
 
 GlobalWorkerOptions.workerSrc = new URL(
   'pdfjs-dist/build/pdf.worker.min.mjs',
@@ -19,6 +22,8 @@ GlobalWorkerOptions.workerSrc = new URL(
 interface PdfViewerModalProps {
   pdfId: string | null;
   label: string;
+  relatedAnswerPdfId?: string;
+  examContext?: { examType: ExamType; title?: string };
   onClose: () => void;
 }
 
@@ -27,6 +32,8 @@ const ZOOM_LEVELS = [1, 1.25, 1.5, 2] as const;
 export function PdfViewerModal({
   pdfId,
   label,
+  relatedAnswerPdfId,
+  examContext,
   onClose,
 }: PdfViewerModalProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -38,6 +45,11 @@ export function PdfViewerModal({
   const [zoom, setZoom] = useState<number>(1);
   const [loading, setLoading] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
+  const [questionPdfSize, setQuestionPdfSize] = useState<number | undefined>(undefined);
+  const [relatedAnswerPdfSize, setRelatedAnswerPdfSize] = useState<number | undefined>(
+    undefined,
+  );
+  const [aiOpen, setAiOpen] = useState<boolean>(false);
 
   useEffect(() => {
     if (!pdfId) {
@@ -56,6 +68,9 @@ export function PdfViewerModal({
     setPageNumber(1);
     setNumPages(0);
     setZoom(1);
+    setAiOpen(false);
+    setQuestionPdfSize(undefined);
+    setRelatedAnswerPdfSize(undefined);
 
     (async () => {
       try {
@@ -66,8 +81,17 @@ export function PdfViewerModal({
         if (cancelled) return;
 
         setFileName(record.name || 'document.pdf');
+        setQuestionPdfSize(record.size);
         createdUrl = URL.createObjectURL(record.blob);
         setDownloadUrl(createdUrl);
+
+        if (relatedAnswerPdfId) {
+          getPdf(relatedAnswerPdfId)
+            .then((ans) => {
+              if (!cancelled && ans) setRelatedAnswerPdfSize(ans.size);
+            })
+            .catch(() => undefined);
+        }
 
         const raw = record.data ?? (await blobToArrayBuffer(record.blob));
         const copy = new Uint8Array(raw.slice(0));
@@ -96,7 +120,30 @@ export function PdfViewerModal({
       void activeTask?.destroy?.();
       if (createdUrl) URL.revokeObjectURL(createdUrl);
     };
-  }, [pdfId]);
+  }, [pdfId, relatedAnswerPdfId]);
+
+  const captureCurrentPageJpeg = useCallback(async (): Promise<string> => {
+    if (!pdfDoc) {
+      return canvasRef.current?.toDataURL('image/jpeg', 0.88) ?? '';
+    }
+    try {
+      const page = await pdfDoc.getPage(pageNumber);
+      const viewport = page.getViewport({ scale: 1.75 });
+      const offscreen = document.createElement('canvas');
+      offscreen.width = Math.floor(viewport.width);
+      offscreen.height = Math.floor(viewport.height);
+      const ctx = offscreen.getContext('2d');
+      if (!ctx) {
+        return canvasRef.current?.toDataURL('image/jpeg', 0.88) ?? '';
+      }
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(0, 0, offscreen.width, offscreen.height);
+      await page.render({ canvasContext: ctx, viewport, canvas: offscreen }).promise;
+      return offscreen.toDataURL('image/jpeg', 0.88);
+    } catch {
+      return canvasRef.current?.toDataURL('image/jpeg', 0.88) ?? '';
+    }
+  }, [pdfDoc, pageNumber]);
 
   useEffect(() => {
     if (!pdfDoc || !canvasRef.current) return;
@@ -175,16 +222,30 @@ export function PdfViewerModal({
               </div>
             </div>
 
-            <div className="flex shrink-0 items-center gap-2">
+            <div className="flex shrink-0 items-center gap-1.5">
+              {pdfDoc && !error && (
+                <button
+                  type="button"
+                  onClick={() => setAiOpen((v) => !v)}
+                  className={`inline-flex h-10 items-center gap-1.5 rounded-xl px-2.5 text-xs font-bold transition ${
+                    aiOpen
+                      ? 'bg-gradient-to-r from-cyan-500 to-violet-600 text-white shadow'
+                      : 'border border-cyan-500/40 bg-cyan-500/15 text-cyan-200 hover:bg-cyan-500/25'
+                  }`}
+                >
+                  <Sparkles className="h-3.5 w-3.5" />
+                  <span>AI Solve</span>
+                </button>
+              )}
               {downloadUrl && (
                 <a
                   href={downloadUrl}
                   download={fileName}
                   aria-label="Download PDF"
-                  className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-800 px-3 text-xs font-semibold text-white hover:bg-slate-700"
+                  className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-800 px-2.5 text-xs font-semibold text-white hover:bg-slate-700"
                 >
                   <Download className="h-3.5 w-3.5" />
-                  <span>Download</span>
+                  <span className="hidden sm:inline">Download</span>
                 </a>
               )}
               <button
@@ -223,6 +284,21 @@ export function PdfViewerModal({
               />
             )}
           </div>
+
+          {/* AI Question Solver Drawer */}
+          {pdfId && (
+            <AiSolverDrawer
+              open={aiOpen}
+              pdfId={pdfId}
+              currentPage={pageNumber}
+              captureCurrentPageJpeg={captureCurrentPageJpeg}
+              questionPdfSize={questionPdfSize}
+              relatedAnswerPdfId={relatedAnswerPdfId}
+              relatedAnswerPdfSize={relatedAnswerPdfSize}
+              examContext={examContext}
+              onClose={() => setAiOpen(false)}
+            />
+          )}
 
           {/* Bottom Page & Zoom Controls */}
           {!error && numPages > 0 && (
